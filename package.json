@@ -1,0 +1,50 @@
+{
+	"name": "@emdash-cms/plugin-password-protected-em",
+	"version": "0.1.0",
+	"description": "Password protection plugin for EmDash CMS — global and per-content access control with analytics, brute-force protection, and a customizable lock screen",
+	"type": "module",
+	"main": "src/index.ts",
+	"exports": {
+		".": "./src/index.ts",
+		"./admin": "./src/admin.tsx"
+	},
+	"files": [
+		"src"
+	],
+	"keywords": [
+		"emdash",
+		"cms",
+		"plugin",
+		"password",
+		"protection",
+		"security",
+		"access-control"
+	],
+	"author": "6arshid <https://github.com/6arshid/>",
+	"license": "MIT",
+	"peerDependencies": {
+		"astro": ">=6.0.0-beta.0",
+		"emdash": "workspace:>=0.1.0",
+		"react": "^18.0.0 || ^19.0.0",
+		"@phosphor-icons/react": "^2.1.10",
+		"@cloudflare/kumo": "^1.0.0"
+	},
+	"dependencies": {
+		"ulidx": "^2.4.1",
+		"zod": "^4.3.5"
+	},
+	"devDependencies": {
+		"@types/react": "catalog:",
+		"@types/react-dom": "catalog:",
+		"vitest": "catalog:"
+	},
+	"scripts": {
+		"test": "vitest run",
+		"typecheck": "tsgo --noEmit"
+	},
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/emdash-cms/emdash.git",
+		"directory": "packages/plugins/password-protected-em"
+	}
+}
