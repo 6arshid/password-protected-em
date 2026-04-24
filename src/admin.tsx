@@ -44,6 +44,14 @@ import type { PluginAdminExports } from "emdash";
 import { apiFetch as baseFetch, parseApiResponse } from "emdash/plugin-utils";
 import * as React from "react";
 
+import {
+	fetchPluginImageMediaList,
+	getPluginMediaUrl,
+	type PluginAdminMediaItem,
+	uploadPluginImage,
+} from "./admin-media.js";
+import { getContentSearchPath, type SearchableContentType } from "./admin-search.js";
+
 // ─── API helpers ──────────────────────────────────────────────────────────────
 
 const API = "/_emdash/api/plugins/password-protected-em";
@@ -226,6 +234,82 @@ const responsiveStyles = `
 	width: min(100%, 320px);
 }
 
+.pp-em-media-field {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.pp-em-media-preview {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	flex-wrap: wrap;
+}
+
+.pp-em-media-thumb {
+	width: 88px;
+	height: 88px;
+	border-radius: 10px;
+	object-fit: cover;
+	background: var(--color-surface-alt, #f3f4f6);
+	border: 1px solid var(--color-border, #e5e7eb);
+	flex-shrink: 0;
+}
+
+.pp-em-media-meta {
+	flex: 1 1 220px;
+	min-width: 0;
+}
+
+.pp-em-media-url {
+	font-size: 12px;
+	line-height: 1.5;
+	color: var(--color-text-muted, #6b7280);
+	word-break: break-all;
+}
+
+.pp-em-media-actions {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.pp-em-media-picker-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+	gap: 12px;
+	max-height: min(50vh, 420px);
+	overflow: auto;
+	padding-inline-end: 4px;
+}
+
+.pp-em-media-picker-item {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	width: 100%;
+	padding: 8px;
+	border-radius: 10px;
+	border: 1px solid var(--color-border, #e5e7eb);
+	background: var(--color-surface, #fff);
+	cursor: pointer;
+	text-align: start;
+}
+
+.pp-em-media-picker-item-active {
+	border-color: #1a56db;
+	box-shadow: 0 0 0 2px rgba(26, 86, 219, 0.16);
+}
+
+.pp-em-media-picker-item img {
+	width: 100%;
+	aspect-ratio: 1;
+	border-radius: 8px;
+	object-fit: cover;
+	background: var(--color-surface-alt, #f3f4f6);
+}
+
 @media (max-width: 720px) {
 	.pp-em-page {
 		padding: 20px 12px 28px;
@@ -246,6 +330,10 @@ const responsiveStyles = `
 
 	.pp-em-inline-controls {
 		align-items: stretch;
+	}
+
+	.pp-em-media-actions > * {
+		flex: 1 1 100%;
 	}
 
 	.pp-em-table-wrap table {
@@ -410,7 +498,287 @@ function FormRow({
 	);
 }
 
-type SearchableContentType = "page" | "post" | "category" | "homepage";
+function ImagePickerModal({
+	open,
+	title,
+	selectedUrl,
+	onClose,
+	onSelect,
+}: {
+	open: boolean;
+	title: string;
+	selectedUrl: string;
+	onClose: () => void;
+	onSelect: (url: string) => void;
+}) {
+	const [items, setItems] = React.useState<PluginAdminMediaItem[]>([]);
+	const [loading, setLoading] = React.useState(false);
+	const [uploading, setUploading] = React.useState(false);
+	const [error, setError] = React.useState<string | null>(null);
+	const [selectedItem, setSelectedItem] = React.useState<PluginAdminMediaItem | null>(null);
+	const fileInputRef = React.useRef<HTMLInputElement>(null);
+
+	React.useEffect(() => {
+		if (!open) {
+			setItems([]);
+			setSelectedItem(null);
+			setError(null);
+			return;
+		}
+
+		let cancelled = false;
+		setLoading(true);
+		setError(null);
+
+		fetchPluginImageMediaList()
+			.then((data) => {
+				if (cancelled) return;
+				setItems(data.items);
+				setSelectedItem(data.items.find((item) => getPluginMediaUrl(item) === selectedUrl) ?? null);
+			})
+			.catch((e) => {
+				if (!cancelled) setError(errMsg(e));
+			})
+			.finally(() => {
+				if (!cancelled) setLoading(false);
+			});
+
+		return () => {
+			cancelled = true;
+		};
+	}, [open, selectedUrl]);
+
+	const handleUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+		const file = event.target.files?.[0];
+		event.target.value = "";
+		if (!file) return;
+
+		setUploading(true);
+		setError(null);
+		try {
+			const uploaded = await uploadPluginImage(file);
+			const uploadedUrl = getPluginMediaUrl(uploaded);
+			setItems((current) => [uploaded, ...current.filter((item) => item.id !== uploaded.id)]);
+			setSelectedItem(uploaded);
+			onSelect(uploadedUrl);
+			onClose();
+		} catch (e) {
+			setError(errMsg(e));
+		} finally {
+			setUploading(false);
+		}
+	};
+
+	if (!open) return null;
+
+	return (
+		<div className="pp-em-modal-overlay">
+			<div className="pp-em-modal-card" style={{ ...card, width: "min(100%, 760px)" }}>
+				<button
+					onClick={onClose}
+					style={{
+						position: "absolute",
+						top: 12,
+						right: 12,
+						background: "none",
+						border: "none",
+						cursor: "pointer",
+						color: "var(--color-text-muted, #6b7280)",
+					}}
+				>
+					<X size={18} />
+				</button>
+				<div style={{ marginBottom: 16 }}>
+					<h2 style={{ fontSize: 18, fontWeight: 600, margin: "0 0 6px" }}>{title}</h2>
+					<p style={{ fontSize: 14, color: "var(--color-text-muted, #6b7280)", margin: 0 }}>
+						Select an image from the media library or upload a new one.
+					</p>
+				</div>
+
+				{error && (
+					<div
+						style={{
+							background: "#fef2f2",
+							border: "1px solid #fca5a5",
+							borderRadius: 8,
+							padding: "10px 14px",
+							color: "#dc2626",
+							marginBottom: 16,
+							fontSize: 14,
+						}}
+					>
+						{error}
+					</div>
+				)}
+
+				<div
+					style={{
+						display: "flex",
+						alignItems: "center",
+						justifyContent: "space-between",
+						gap: 12,
+						flexWrap: "wrap",
+						marginBottom: 16,
+					}}
+				>
+					<div style={{ fontSize: 13, color: "var(--color-text-muted, #6b7280)" }}>
+						{items.length ? `${items.length} images available` : "No images in media library yet"}
+					</div>
+					<div className="pp-em-media-actions">
+						<input
+							ref={fileInputRef}
+							type="file"
+							accept="image/*"
+							onChange={handleUpload}
+							aria-label="Upload image"
+							style={{ display: "none" }}
+						/>
+						<Button
+							size="sm"
+							loading={uploading}
+							onClick={() => fileInputRef.current?.click()}
+							variant="outline"
+						>
+							Upload Image
+						</Button>
+					</div>
+				</div>
+
+				{loading ? (
+					<div style={{ padding: 32, display: "flex", justifyContent: "center" }}>
+						<Loader />
+					</div>
+				) : items.length ? (
+					<div className="pp-em-media-picker-grid">
+						{items.map((item) => {
+							const itemUrl = getPluginMediaUrl(item);
+							const isSelected = selectedItem?.id === item.id;
+							return (
+								<button
+									key={item.id}
+									type="button"
+									className={`pp-em-media-picker-item${isSelected ? " pp-em-media-picker-item-active" : ""}`}
+									onClick={() => setSelectedItem(item)}
+								>
+									<img src={itemUrl} alt="" />
+									<div
+										style={{
+											fontSize: 12,
+											fontWeight: 500,
+											overflow: "hidden",
+											textOverflow: "ellipsis",
+											whiteSpace: "nowrap",
+										}}
+										title={item.filename}
+									>
+										{item.filename}
+									</div>
+								</button>
+							);
+						})}
+					</div>
+				) : (
+					<div
+						style={{
+							padding: "28px 16px",
+							borderRadius: 10,
+							background: "var(--color-surface-alt, #f9fafb)",
+							border: "1px solid var(--color-border, #e5e7eb)",
+							textAlign: "center",
+							color: "var(--color-text-muted, #6b7280)",
+							fontSize: 14,
+						}}
+					>
+						Upload your first image to use it here.
+					</div>
+				)}
+
+				<div
+					style={{
+						display: "flex",
+						justifyContent: "flex-end",
+						gap: 8,
+						marginTop: 20,
+						flexWrap: "wrap",
+					}}
+				>
+					<Button size="sm" variant="outline" onClick={onClose}>
+						Cancel
+					</Button>
+					<Button
+						size="sm"
+						onClick={() => {
+							if (!selectedItem) return;
+							onSelect(getPluginMediaUrl(selectedItem));
+							onClose();
+						}}
+						disabled={!selectedItem}
+					>
+						Use Selected Image
+					</Button>
+				</div>
+			</div>
+		</div>
+	);
+}
+
+function MediaImageField({
+	value,
+	onChange,
+	pickerTitle,
+}: {
+	value: string;
+	onChange: (url: string) => void;
+	pickerTitle: string;
+}) {
+	const [pickerOpen, setPickerOpen] = React.useState(false);
+
+	return (
+		<>
+			<div className="pp-em-media-field">
+				{value ? (
+					<div className="pp-em-media-preview">
+						<img className="pp-em-media-thumb" src={value} alt="" />
+						<div className="pp-em-media-meta">
+							<div style={{ fontSize: 14, fontWeight: 500, marginBottom: 4 }}>Current image</div>
+							<div className="pp-em-media-url">{value}</div>
+						</div>
+					</div>
+				) : (
+					<div
+						style={{
+							padding: "12px 14px",
+							borderRadius: 8,
+							border: "1px dashed var(--color-border, #d1d5db)",
+							color: "var(--color-text-muted, #6b7280)",
+							fontSize: 14,
+						}}
+					>
+						No image selected.
+					</div>
+				)}
+				<div className="pp-em-media-actions">
+					<Button size="sm" onClick={() => setPickerOpen(true)}>
+						{value ? "Change Image" : "Select Image"}
+					</Button>
+					{value && (
+						<Button size="sm" variant="outline" onClick={() => onChange("")}>
+							Remove Image
+						</Button>
+					)}
+				</div>
+			</div>
+
+			<ImagePickerModal
+				open={pickerOpen}
+				title={pickerTitle}
+				selectedUrl={value}
+				onClose={() => setPickerOpen(false)}
+				onSelect={onChange}
+			/>
+		</>
+	);
+}
 
 interface ContentApiItem {
 	id: string;
@@ -663,11 +1031,10 @@ function PasswordsPage() {
 		const cached = searchCache.current[contentType];
 		if (cached) return cached;
 
+		const path = getContentSearchPath(contentType);
 		let suggestions: ContentSearchSuggestion[] = [];
 		if (contentType === "category") {
-			const data = await apiGet<{ terms?: TaxonomyTermItem[] }>(
-				"/_emdash/api/taxonomies/categories/terms",
-			);
+			const data = await apiGet<{ terms?: TaxonomyTermItem[] }>(path!);
 			suggestions = flattenTaxonomyTerms(data.terms ?? []).map((term) => ({
 				id: term.id,
 				contentType,
@@ -676,10 +1043,8 @@ function PasswordsPage() {
 				description: `/category/${term.slug}`,
 			}));
 		} else {
+			const data = await apiGet<{ items?: ContentApiItem[] }>(path!);
 			const collection = contentType === "post" ? "posts" : "pages";
-			const data = await apiGet<{ items?: ContentApiItem[] }>(
-				`/_emdash/api/content/${collection}?limit=100`,
-			);
 			suggestions = (data.items ?? []).map((item) => ({
 				id: item.id,
 				contentType,
@@ -1627,18 +1992,21 @@ function SettingsPage() {
 								placeholder="Protected Content"
 							/>
 						</FormRow>
-						<FormRow label="Logo URL" hint="URL to your logo image">
-							<Input
+						<FormRow label="Logo Image" hint="Select or upload a logo from the media library">
+							<MediaImageField
 								value={settings.lockScreenLogo}
-								onChange={(e) => patch("lockScreenLogo", e.target.value)}
-								placeholder="https://example.com/logo.png"
+								onChange={(url) => patch("lockScreenLogo", url)}
+								pickerTitle="Select Logo Image"
 							/>
 						</FormRow>
-						<FormRow label="Background Image URL">
-							<Input
+						<FormRow
+							label="Background Image"
+							hint="Select or upload a background image from the media library"
+						>
+							<MediaImageField
 								value={settings.lockScreenBgImage}
-								onChange={(e) => patch("lockScreenBgImage", e.target.value)}
-								placeholder="https://example.com/bg.jpg"
+								onChange={(url) => patch("lockScreenBgImage", url)}
+								pickerTitle="Select Background Image"
 							/>
 						</FormRow>
 						<FormRow label="Background Color">
